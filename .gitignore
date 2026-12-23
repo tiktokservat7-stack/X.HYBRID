@@ -9,6 +9,10 @@ FNHybridLauncher/binVerify 2/
 .preview/obj/
 .preview/shots/
 .preview/*.log
+.preview/*.png
+.preview/*.py
+.preview/stub/
+.preview/release-notes.md
 
 # application Android (outils de compilation locaux + sorties)
 tools/android-build/

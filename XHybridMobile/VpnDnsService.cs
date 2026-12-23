@@ -38,9 +38,10 @@ namespace XHybridMobile
             public ParcelFileDescriptor Tun;
             public int Fd;
             public volatile bool Stop;
+            public volatile Java.Net.DatagramSocket Socket;
         }
 
-        TunnelState _tunnel;
+        volatile TunnelState _tunnel;
         string _pcIp = MobileConfig.DefaultPcIp;
 
         public override StartCommandResult OnStartCommand(Intent intent, StartCommandFlags flags, int startId)
@@ -154,15 +155,18 @@ namespace XHybridMobile
                 // Attend des donnees avec poll() et un delai court : un Read() bloque
                 // ne se reveille pas quand on ferme le descripteur depuis un autre thread,
                 // le thread resterait bloque et garderait l'interface VPN ouverte.
-                while (!state.Stop && WaitReadable(state))
+                while (!state.Stop)
                 {
+                    int ready = WaitReadable(state);
+                    if (ready < 0) break;
+                    if (ready == 0) continue;
                     int n;
                     try { n = input.Read(buf); }
                     catch (Exception) { break; }
                     if (n <= 0) continue;
                     try
                     {
-                        var reply = HandlePacket(buf, n);
+                        var reply = HandlePacket(state, buf, n);
                         if (reply != null) output.Write(reply);
                     }
                     catch (Exception) { }
@@ -198,7 +202,8 @@ namespace XHybridMobile
         [DllImport("libc", EntryPoint = "poll", SetLastError = true)]
         static extern int Poll(ref PollFd fds, nuint nfds, int timeoutMs);
 
-        static bool WaitReadable(TunnelState state)
+        // 1 = donnees a lire, 0 = delai ecoule (on verifie Stop), -1 = arret ou tunnel mort
+        static int WaitReadable(TunnelState state)
         {
             var p = new PollFd { Fd = state.Fd, Events = PollIn };
             while (!state.Stop)
@@ -207,15 +212,15 @@ namespace XHybridMobile
                 int r = Poll(ref p, 1, 400);
                 if (r > 0)
                 {
-                    if ((p.Revents & PollIn) != 0) return true;
-                    // erreur ou descripteur invalide : Read() va echouer et le thread sortira
-                    if ((p.Revents & (PollErr | PollHup | PollNval)) != 0) return true;
+                    if ((p.Revents & PollIn) != 0) return 1;
+                    // erreur, fin de flux ou descripteur invalide : inutile de continuer
+                    if ((p.Revents & (PollErr | PollHup | PollNval)) != 0) return -1;
                 }
             }
-            return false;
+            return -1;
         }
 
-        byte[] HandlePacket(byte[] pkt, int len)
+        byte[] HandlePacket(TunnelState state, byte[] pkt, int len)
         {
             int dnsOffset, dnsLength;
             if (!DnsWire.TryGetUdpDnsQuery(pkt, len, out dnsOffset, out dnsLength)) return null;
@@ -240,48 +245,59 @@ namespace XHybridMobile
                 }
                 else
                 {
-                    answer = ForwardUpstream(dns, dnsLength);
+                    answer = ForwardUpstream(state, dns, dnsLength);
                 }
             }
             else
             {
-                answer = ForwardUpstream(dns, dnsLength);
+                answer = ForwardUpstream(state, dns, dnsLength);
             }
 
             if (answer == null) answer = DnsWire.BuildServFail(q);
             return DnsWire.BuildUdpReply(pkt, len, answer);
         }
 
-        byte[] ForwardUpstream(byte[] query, int length)
+        byte[] ForwardUpstream(TunnelState state, byte[] query, int length)
         {
             foreach (var server in UpstreamServers())
             {
+                if (state.Stop) return null;
+                Java.Net.DatagramSocket sock = null;
                 try
                 {
-                    using (var sock = new Java.Net.DatagramSocket())
+                    sock = new Java.Net.DatagramSocket();
+                    // publie le socket pour que StopTunnel() puisse le fermer et debloquer Receive()
+                    state.Socket = sock;
+                    if (state.Stop) return null;
+                    Protect(sock);
+                    sock.SoTimeout = 2500;
+                    var addr = Java.Net.InetAddress.GetByName(server);
+                    var send = new Java.Net.DatagramPacket(query, length, addr, 53);
+                    sock.Send(send);
+                    var buf = new byte[4096];
+                    var recv = new Java.Net.DatagramPacket(buf, buf.Length);
+                    sock.Receive(recv);
+                    int n = recv.Length;
+                    // La reponse est ecrite dans le tableau Java du DatagramPacket :
+                    // le tableau "buf" manage reste vide. Il faut lire recv.Data.
+                    var data = recv.GetData();
+                    if (data != null && n >= 12 && n <= data.Length
+                        && data[0] == query[0] && data[1] == query[1])
                     {
-                        Protect(sock);
-                        sock.SoTimeout = 2500;
-                        var addr = Java.Net.InetAddress.GetByName(server);
-                        var send = new Java.Net.DatagramPacket(query, length, addr, 53);
-                        sock.Send(send);
-                        var buf = new byte[4096];
-                        var recv = new Java.Net.DatagramPacket(buf, buf.Length);
-                        sock.Receive(recv);
-                        int n = recv.Length;
-                        // La reponse est ecrite dans le tableau Java du DatagramPacket :
-                        // le tableau "buf" manage reste vide. Il faut lire recv.Data.
-                        var data = recv.GetData();
-                        if (data != null && n >= 12 && n <= data.Length
-                            && data[0] == query[0] && data[1] == query[1])
-                        {
-                            var res = new byte[n];
-                            Array.Copy(data, 0, res, 0, n);
-                            return res;
-                        }
+                        var res = new byte[n];
+                        Array.Copy(data, 0, res, 0, n);
+                        return res;
                     }
                 }
                 catch (Exception) { }
+                finally
+                {
+                    if (sock != null)
+                    {
+                        if (ReferenceEquals(state.Socket, sock)) state.Socket = null;
+                        try { sock.Close(); } catch (Exception) { }
+                    }
+                }
             }
             return null;
         }
@@ -325,9 +341,13 @@ namespace XHybridMobile
             Running = false;
             var state = _tunnel;
             _tunnel = null;
-            // le thread du tunnel voit le drapeau au prochain poll (400 ms au plus),
-            // sort de la boucle et ferme lui-meme le descripteur tun.
-            if (state != null) state.Stop = true;
+            if (state == null) return;
+            // Le thread du tunnel voit le drapeau au prochain poll (400 ms au plus).
+            // S'il attend une reponse DNS (Receive), on ferme le socket pour le debloquer
+            // tout de suite : il sort de la boucle et ferme lui-meme le descripteur tun.
+            state.Stop = true;
+            var sock = state.Socket;
+            if (sock != null) { try { sock.Close(); } catch (Exception) { } }
         }
 
         public override void OnRevoke()
