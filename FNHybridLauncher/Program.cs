@@ -87,7 +87,15 @@ namespace FNHybrid
             // affiche en direct tout ce qui se passe (serveur, proxy, Fortnite).
             ConsoleWindow.ShowConsole();
 
-            Application.Run(new MainForm());
+            var privateServerDir = args.Length == 2 && args[0] == "--launch-private" ? args[1] : null;
+            if (privateServerDir != null && !ServerManager.IsUsableServerDir(privateServerDir))
+            {
+                MessageBox.Show("Dossier LawinServer invalide.", "X.HYBRID V1");
+                return;
+            }
+
+            bool epicLogin = args.Length == 1 && args[0] == "--epic-login";
+            Application.Run(new MainForm(privateServerDir, epicLogin));
 
             GC.KeepAlive(_instance);
         }

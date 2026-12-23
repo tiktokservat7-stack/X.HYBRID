@@ -1,4 +1,7 @@
-﻿using System;
+#if NET9_0_OR_GREATER
+#nullable disable
+#endif
+using System;
 using System.Collections.Generic;
 using System.Net.Http;
 using System.Net.Http.Headers;
@@ -23,6 +26,7 @@ namespace FNHybrid
         public string UserCode;
         public string DeviceCode;
         public string VerificationUriComplete;
+        public DateTime ExpiresAt;
     }
 
     // Connexion à Epic Games avec la méthode "device code" :
@@ -106,9 +110,11 @@ namespace FNHybrid
                 UserCode = Convert.ToString(j["user_code"]),
                 DeviceCode = Convert.ToString(j["device_code"]),
             };
-            info.VerificationUriComplete = j.ContainsKey("verification_uri_complete")
-                ? Convert.ToString(j["verification_uri_complete"])
-                : Convert.ToString(j["verification_uri"]);
+            int lifetime;
+            if (!j.ContainsKey("expires_in") || !int.TryParse(Convert.ToString(j["expires_in"]), out lifetime) || lifetime <= 0)
+                lifetime = 600;
+            info.ExpiresAt = DateTime.UtcNow.AddSeconds(lifetime);
+            info.VerificationUriComplete = "https://www.epicgames.com/id/activate?userCode=" + Uri.EscapeDataString(info.UserCode);
             return info;
         }
 
@@ -120,6 +126,7 @@ namespace FNHybrid
                 if (_cancel) throw new OperationCanceledException("Connexion annulée.");
                 await Task.Delay(interval * 1000);
                 if (_cancel) throw new OperationCanceledException("Connexion annulée.");
+                if (DateTime.UtcNow >= info.ExpiresAt) throw new TimeoutException("The activation code expired.");
                 var extra = new Dictionary<string, string>();
                 extra.Add("device_code", info.DeviceCode);
                 try

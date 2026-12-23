@@ -198,6 +198,56 @@ namespace FNHybrid
             }
         }
 
+        // Verrou partagé des opérations « écrire un profil puis relancer » : node
+        // garde les profils en mémoire, il faut donc l'arrêter avant l'écriture.
+        // Le watchdog du jeu et le studio de skins passent par ce verrou pour ne
+        // jamais relancer node au milieu d'une écriture (profil périmé en mémoire).
+        public static readonly object ProfileGate = new object();
+
+        // Arrête le serveur s'il tourne, exécute write() (qui renvoie null ou un
+        // message d'erreur), puis le relance TOUJOURS, depuis le dossier où le
+        // profil a été écrit, même si l'écriture a échoué.
+        // Retourne une note (« · serveur relancé »...), error = erreur d'écriture.
+        public static string ApplyProfile(string serverDir, AppConfig cfg, Action<string> log,
+                                          Func<string> write, out string error)
+        {
+            lock (ProfileGate)
+            {
+                error = null;
+                bool wasRunning = IsRunning();
+                if (wasRunning)
+                {
+                    try { Stop(); } catch (Exception) { }
+                    System.Threading.Thread.Sleep(700);
+                }
+
+                try { error = write(); }
+                catch (Exception ex) { error = ex.Message; }
+
+                string note = "";
+                if (wasRunning)
+                {
+                    try
+                    {
+                        var restartCfg = cfg;
+                        if (!string.Equals(cfg.ServerDir, serverDir, StringComparison.OrdinalIgnoreCase))
+                        {
+                            restartCfg = cfg.Clone();
+                            restartCfg.ServerDir = serverDir;
+                        }
+                        Process p;
+                        Start(restartCfg, log, out p);
+                        WaitReady(10);
+                        note = IsRunning()
+                            ? T(" · serveur relancé", " · server restarted")
+                            : T(" · serveur non relancé (relance X.HYBRID)", " · server not restarted (restart X.HYBRID)");
+                    }
+                    catch (Exception ex) { note = " · " + ex.Message; }
+                }
+                return note;
+            }
+        }
+
         public static void Stop()
         {
             _wantRunning = false;            // arret volontaire : le watchdog ne relance pas

@@ -1,4 +1,7 @@
-﻿using System;
+#if NET9_0_OR_GREATER
+#nullable disable
+#endif
+using System;
 using System.IO;
 
 namespace FNHybrid
@@ -68,6 +71,11 @@ namespace FNHybrid
         {
             if (string.IsNullOrWhiteSpace(ServerIp)) ServerIp = DefaultServerIp;
             if (string.IsNullOrWhiteSpace(RedirectHost)) RedirectHost = DefaultRedirectHost;
+        }
+
+        public AppConfig Clone()
+        {
+            return (AppConfig)MemberwiseClone();
         }
 
         public void Save()

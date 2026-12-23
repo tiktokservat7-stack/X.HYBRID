@@ -54,6 +54,7 @@ namespace FNHybrid
         bool _updating;
         bool _updateChecked;
         UpdateWindow _updateWindow;
+        SkinStudioForm _skinStudio;
         bool _sessionOffline;
         bool _statsLoaded;
         bool _statsOk;
@@ -82,9 +83,23 @@ namespace FNHybrid
         Timer _pollTimer;
         NotifyIcon _tray;
 
-        public MainForm()
+        readonly string _swapperServerDir;
+        bool _swapperLaunchPending;
+        readonly bool _epicLoginOnly;
+
+        public MainForm(string privateServerDir = null, bool epicLogin = false)
         {
             _config = AppConfig.Load();
+            _swapperServerDir = privateServerDir;
+            _epicLoginOnly = epicLogin;
+            _swapperLaunchPending = privateServerDir != null;
+            if (_swapperLaunchPending)
+            {
+                _config.ServerDir = privateServerDir;
+                _config.ServerIp = AppConfig.DefaultServerIp;
+                _config.RedirectHost = AppConfig.DefaultRedirectHost;
+                _config.LaunchRedirect = true;
+            }
             _prefs = LauncherPrefs.Load();
             LauncherPrefs.Language_ = _prefs.Language == "en" ? "en" : "fr";
             _accounts = AccountBook.Load();
@@ -120,7 +135,7 @@ namespace FNHybrid
             if (!GameRunning()) Task.Run(new Action(GameSplash.Restore));
 
             // relance du proxy SSL si le mode privé est déjà actif
-            if (_privateOn && _config.LaunchRedirect)
+            if (!epicLogin && !_swapperLaunchPending && _privateOn && _config.LaunchRedirect)
             {
                 Task.Run(delegate
                 {
@@ -137,10 +152,18 @@ namespace FNHybrid
             {
                 if (Environment.GetEnvironmentVariable("XHYBRID_PREVIEW") == null)
                 {
-                    RestoreSessionIfAny();
-                    // aucune session enregistrée : on demande explicitement la connexion
-                    if (_login == null && _accounts.Find(_accounts.ActiveId) == null) ShowLoginPrompt();
-                    CheckForUpdates();
+                    if (epicLogin) StartLogin(false);
+                    else RestoreSessionIfAny();
+                    if (_swapperLaunchPending)
+                    {
+                        if (_login != null && !_sessionOffline) LaunchGame();
+                        else if (!_restoring) StartLogin(false);
+                    }
+                    else if (!epicLogin)
+                    {
+                        if (_login == null && _accounts.Find(_accounts.ActiveId) == null) ShowLoginPrompt();
+                        CheckForUpdates();
+                    }
                 }
                 if (_prefs.OpenConsoleOnStart) OpenMini(MiniWindow.Kind.Console, DefaultAnchor());
 
@@ -149,7 +172,7 @@ namespace FNHybrid
                 // pas encore posée -> _privateOn = false) n'avait jamais de serveur.
                 // Premier lancement : la copie embarquée du serveur et le moteur Node.js
                 // s'installent ici (une seule fois), le joueur n'a rien à préparer.
-                if (_prefs.AutoStartServer && !ServerManager.IsRunning()
+                if (!epicLogin && _swapperServerDir == null && _prefs.AutoStartServer && !ServerManager.IsRunning()
                     && Environment.GetEnvironmentVariable("XHYBRID_PREVIEW") == null)
                     Task.Run(new Action(EnsureServerRunning));
             };
@@ -798,6 +821,10 @@ namespace FNHybrid
             Hit(custom, "tile:play", () => OpenMini(MiniWindow.Kind.Custom, custom));
             var console = box(38, 444, 220, 78);
             Hit(console, "tile:console", () => OpenMini(MiniWindow.Kind.Console, console));
+            // studio de skins (casier complet) sous les tuiles du menu
+            var skins = box(38, 628, 220, 64);
+            PaintHomeSkinsTile(g, skins);
+            Hit(skins, "tile:skins", OpenSkinStudio);
             Hit(settings, "tile:login", () => OpenMini(MiniWindow.Kind.Private, settings));
             if (!_launching && !gameOpen)
                 Hit(play, _login == null ? "home:login" : "home:play", StartReferenceGame);
@@ -816,6 +843,63 @@ namespace FNHybrid
             }
             PaintHomeOutline(g, width, height);
             Hit(box(15, 5, 1135, 77), "drag", DragWindow);
+        }
+
+        // tuile « Skins » du menu lateral (casier complet : parcourir + equiper)
+        void PaintHomeSkinsTile(Graphics g, RectangleF r)
+        {
+            bool hot = _hot == "tile:skins";
+            using (var p = Theme.Round(r, S(10)))
+            {
+                using (var br = new LinearGradientBrush(new RectangleF(r.X, r.Y - 1, r.Width, r.Height + 2),
+                    hot ? Color.FromArgb(18, 48, 92) : Color.FromArgb(8, 22, 40),
+                    Color.FromArgb(4, 10, 19), 90f))
+                    g.FillPath(br, p);
+                if (_prefs.GlowBorders && hot)
+                {
+                    using (var glow = new Pen(Color.FromArgb(45, Theme.Bright), S(6)))
+                        g.DrawPath(glow, p);
+                }
+                using (var pen = new Pen(Color.FromArgb(hot ? 235 : 190, hot ? Theme.Bright : Color.FromArgb(24, 78, 134)), Math.Max(1f, S(1.2f))))
+                    g.DrawPath(pen, p);
+            }
+            float icon = r.Height * 0.44f;
+            Theme.Icon(g, "palette", new RectangleF(r.X + S(16), r.Y + (r.Height - icon) / 2f, icon, icon),
+                hot ? Theme.Bright : Color.FromArgb(165, Theme.Bright), 1.6f);
+            float tx = r.X + S(16) + icon + S(12);
+            Theme.Text(g, S("Skins", "Skins"), UB(12f), Theme.Ink,
+                new RectangleF(tx, r.Y + S(9), r.Width - (tx - r.X) - S(8), S(22)));
+            Theme.Text(g, S("Casier complet", "Full locker"), U(7.8f), Theme.Dim,
+                new RectangleF(tx, r.Y + S(31), r.Width - (tx - r.X) - S(8), S(18)));
+        }
+
+        void OpenSkinStudio()
+        {
+            if (_skinStudio != null && !_skinStudio.IsDisposed)
+            {
+                if (_skinStudio.WindowState == FormWindowState.Minimized) _skinStudio.WindowState = FormWindowState.Normal;
+                _skinStudio.Activate();
+                return;
+            }
+            var dir = ToolsServerDir;
+            if (dir == null)
+            {
+                Status(S("Dossier LawinServer introuvable.", "LawinServer folder not found."));
+                return;
+            }
+            _profileOpen = false;
+            Action<string> log = delegate(string s)
+            {
+                if (IsDisposed) return;
+                try { Log(s); } catch (Exception) { }
+            };
+            // copie de la config avec LE dossier du serveur utilise par le studio :
+            // le redemarrage apres equipement doit viser le meme dossier que le profil
+            var studioCfg = _config.Clone();
+            studioCfg.ServerDir = dir;
+            _skinStudio = new SkinStudioForm(dir, studioCfg, log);
+            _skinStudio.FormClosed += delegate { _skinStudio = null; _statsLoaded = false; Invalidate(); };
+            _skinStudio.Show(this);
         }
 
         static double ElapsedMs(long timestamp)
@@ -1888,7 +1972,8 @@ namespace FNHybrid
                 + " (" + ShortId(res.AccountId) + ")");
             Invalidate();
 
-            Task.Run(new Action(PrepBackend));
+            if (_swapperLaunchPending) LaunchGame();
+            else if (!_epicLoginOnly) Task.Run(new Action(PrepBackend));
         }
 
         void SwitchAccount(SavedAccount acc)
@@ -1936,7 +2021,7 @@ namespace FNHybrid
 
         void RestoreSessionIfAny()
         {
-            if (!_prefs.PersistSession) return;
+            if (!_prefs.PersistSession && !_swapperLaunchPending) return;
             var acc = _accounts.Find(_accounts.ActiveId);
             if (acc == null) return;
 
@@ -1958,7 +2043,7 @@ namespace FNHybrid
                 Log(S("Session restaurée pour ", "Session restored for ") + acc.DisplayName);
                 Status(S("Connecté. ", "Signed in. ") + acc.DisplayName);
                 Invalidate();
-                Task.Run(new Action(PrepBackend));
+                if (!_swapperLaunchPending) Task.Run(new Action(PrepBackend));
                 return;
             }
 
@@ -2050,6 +2135,7 @@ namespace FNHybrid
             _sessionOffline = true;
             Status(note);
             Invalidate();
+            if (_swapperLaunchPending) StartLogin(false);
         }
 
         void Logout()
@@ -2351,6 +2437,11 @@ namespace FNHybrid
             // plus de fenêtre de chargement de l'app : le bouton tourne, puis
             // l'animation se joue directement sur l'écran de démarrage de Fortnite
             Invalidate();
+            if (_swapperLaunchPending)
+            {
+                _privateOn = true;
+                _swapperLaunchPending = false;
+            }
             Action launch = _privateOn ? (Action)DoLaunch : LaunchOnline;
             Task.Run(launch);
         }
@@ -2474,9 +2565,9 @@ namespace FNHybrid
         {
             try
             {
-                EnsureBundledServer();
+                if (_swapperServerDir == null) EnsureBundledServer();
 
-                var dir = ResolveServerDir();
+                var dir = _swapperServerDir ?? ResolveServerDir();
                 if (dir == null)
                 {
                     string picked = UiInvoke(delegate { return PickFolder(S("Sélectionne le dossier de LawinServer", "Select the LawinServer folder")); });
@@ -2487,7 +2578,7 @@ namespace FNHybrid
                         dir = picked;
                     }
                 }
-                if (dir == null || !Directory.Exists(dir))
+                if (!ServerManager.IsUsableServerDir(dir))
                     throw new Exception(S("Dossier du serveur privé introuvable (le serveur embarqué n'a pas pu s'installer).",
                                           "Private server folder not found (the bundled server could not be installed)."));
                 if (_config.ServerDir != dir) { _config.ServerDir = dir; _config.Save(); }
@@ -2500,11 +2591,11 @@ namespace FNHybrid
 
                 // skins/emotes sortis depuis la dernière synchro, avant que le
                 // serveur ne charge le profil en mémoire
-                SyncCosmetics(dir);
+                if (_swapperServerDir == null) SyncCosmetics(dir);
 
                 if (!ServerManager.IsRunning())
                 {
-                    if (!_prefs.AutoStartServer)
+                    if (_swapperServerDir == null && !_prefs.AutoStartServer)
                         Log(S("Serveur arrêté et démarrage automatique désactivé : lancement sans serveur.",
                               "Server stopped and auto-start disabled: launching without the server."));
                     else
@@ -2532,7 +2623,7 @@ namespace FNHybrid
                 if (string.IsNullOrEmpty(_config.EgsLaunchUrl))
                 {
                     _config.EgsLaunchUrl = url;
-                    _config.Save();
+                    if (_swapperServerDir == null) _config.Save();
                 }
 
                 Log(S("Demande de lancement du jeu via Epic Games Launcher…",
@@ -2727,19 +2818,24 @@ namespace FNHybrid
                 bool globalForced = false;
                 while (GameRunning())
                 {
-                    if (!ServerManager.IsRunning())
+                    // ProfileGate : ne jamais relancer node pendant une écriture de
+                    // profil (studio de skins) — le serveur garde son profil en mémoire.
+                    lock (ServerManager.ProfileGate)
                     {
-                        try
+                        if (!ServerManager.IsRunning())
                         {
-                            Log(S("Le serveur privé est tombé : relance automatique…", "The private server went down: restarting…"));
-                            Process p;
-                            ServerManager.Start(_config, Log, out p);
-                            ServerManager.WaitReady(10);
-                            Log(ServerManager.IsRunning()
-                                ? S("Serveur privé relancé automatiquement.", "Private server restarted automatically.")
-                                : S("Le serveur n'a pas répondu après relance.", "The server did not respond after restart."));
+                            try
+                            {
+                                Log(S("Le serveur privé est tombé : relance automatique…", "The private server went down: restarting…"));
+                                Process p;
+                                ServerManager.Start(_config, Log, out p);
+                                ServerManager.WaitReady(10);
+                                Log(ServerManager.IsRunning()
+                                    ? S("Serveur privé relancé automatiquement.", "Private server restarted automatically.")
+                                    : S("Le serveur n'a pas répondu après relance.", "The server did not respond after restart."));
+                            }
+                            catch (Exception ex) { Log("ERREUR relance serveur : " + ex.Message); }
                         }
-                        catch (Exception ex) { Log("ERREUR relance serveur : " + ex.Message); }
                     }
 
                     if (!globalForced && !ProxyManager.IsGlobal())

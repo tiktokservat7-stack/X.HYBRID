@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.IO;
 using System.Net;
 using System.Net.Security;
 using System.Net.Sockets;
+using System.Text.RegularExpressions;
 using System.Security.Authentication;
 using System.Security.Cryptography.X509Certificates;
 using System.Runtime.InteropServices;
@@ -251,25 +253,113 @@ namespace FNHybrid
             }
         }
 
+        // IP reelles obtenues par DNS-over-HTTPS (quand le fichier hosts detourne
+        // un domaine vers 127.0.0.1) : host -> ip | date ticks
+        static readonly ConcurrentDictionary<string, KeyValuePair<string, long>> _realDns =
+            new ConcurrentDictionary<string, KeyValuePair<string, long>>(StringComparer.OrdinalIgnoreCase);
+
+        static bool IsLoopbackOrUnspecified(IPAddress ip)
+        {
+            if (ip == null || ip.AddressFamily != AddressFamily.InterNetwork) return true;
+            var b = ip.GetAddressBytes();
+            return b[0] == 127 || b[0] == 0;
+        }
+
+        // Adresse reelle d'un hote via Cloudflare DNS-over-HTTPS (ignore le fichier hosts
+        // et le proxy systeme). Renvoie null si le reseau refuse.
+        static string DohLookup(string host)
+        {
+            try
+            {
+                try { ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12; } catch (Exception) { }
+                var req = (System.Net.HttpWebRequest)System.Net.WebRequest.Create(
+                    "https://1.1.1.1/dns-query?name=" + Uri.EscapeDataString(host) + "&type=A");
+                req.Host = "cloudflare-dns.com";
+                req.Accept = "application/dns-json";
+                req.UserAgent = "X.HYBRID";
+                req.Proxy = null;
+                req.Timeout = 3500;
+                req.ReadWriteTimeout = 3500;
+                req.KeepAlive = false;
+                using (var resp = req.GetResponse())
+                using (var sr = new StreamReader(resp.GetResponseStream()))
+                {
+                    var text = sr.ReadToEnd();
+                    foreach (Match m in Regex.Matches(text, "\"data\"\\s*:\\s*\"([0-9.]+)\""))
+                    {
+                        IPAddress ip;
+                        if (IPAddress.TryParse(m.Groups[1].Value, out ip) && !IsLoopbackOrUnspecified(ip))
+                            return ip.ToString();
+                    }
+                }
+            }
+            catch (Exception e) { FileLog.Write("PROXY : DoH " + host + " : " + e.Message); }
+            return null;
+        }
+
+        // Liste les IPv4 publiques d'un hote : cache DoH, DNS systeme filtre (on jette
+        // 127.x / 0.x : un hosts detourne ne doit jamais nous envoyer vers un serveur local),
+        // puis DoH si le systeme ne donne rien de public.
+        static List<IPAddress> ResolveRealIps(string host)
+        {
+            var list = new List<IPAddress>();
+            var poisoned = false;
+
+            KeyValuePair<string, long> cached;
+            if (_realDns.TryGetValue(host, out cached) &&
+                (DateTime.UtcNow.Ticks - cached.Value) < TimeSpan.FromMinutes(10).Ticks)
+            {
+                IPAddress ip;
+                if (IPAddress.TryParse(cached.Key, out ip) && !IsLoopbackOrUnspecified(ip)) list.Add(ip);
+            }
+
+            try
+            {
+                foreach (var ip in Dns.GetHostAddresses(host))
+                {
+                    if (ip.AddressFamily != AddressFamily.InterNetwork) continue;
+                    if (IsLoopbackOrUnspecified(ip)) { poisoned = true; continue; }
+                    bool seen = false;
+                    foreach (var known in list) if (known.Equals(ip)) { seen = true; break; }
+                    if (!seen) list.Add(ip);
+                }
+            }
+            catch (Exception e) { FileLog.Write("PROXY : DNS impossible pour " + host + " : " + e.Message); }
+
+            if (poisoned && list.Count == 0)
+            {
+                var real = DohLookup(host);
+                if (real != null)
+                {
+                    _realDns[host] = new KeyValuePair<string, long>(real, DateTime.UtcNow.Ticks);
+                    list.Add(IPAddress.Parse(real));
+                    FileLog.Write("PROXY : " + host + " pointe vers la boucle locale (hosts ?) : adresse reelle " + real + " via DoH");
+                }
+            }
+            return list;
+        }
+
         // connection backend fiable : essaie chaque IP renvoyee par le DNS (IPv4 en
         // priorite : une adresse IPv6 morte fait echouer TcpClient.ConnectAsync d'un coup)
         static TcpClient ConnectSmart(string host, int port)
         {
-            IPAddress[] list;
-            try { list = Dns.GetHostAddresses(host); }
-            catch (Exception e)
+            var list = new List<IPAddress>();
+            IPAddress literal;
+            if (IPAddress.TryParse(host, out literal))
             {
-                FileLog.Write("PROXY : DNS impossible pour " + host + " : " + e.Message);
-                return null;
+                // hote deja sous forme d'adresse (127.0.0.1, IP d'un serveur...)
+                if (port <= 0 || port > 65535) return null;
+                list.Add(literal);
             }
-            // trie : IPv4 d'abord
-            Array.Sort(list, (x, y) =>
+            else
             {
-                if (x.AddressFamily == AddressFamily.InterNetwork && y.AddressFamily == AddressFamily.InterNetwork) return 0;
-                if (x.AddressFamily == AddressFamily.InterNetwork) return -1;
-                if (y.AddressFamily == AddressFamily.InterNetwork) return 1;
-                return 0;
-            });
+                list = ResolveRealIps(host);
+                if (list.Count == 0)
+                {
+                    FileLog.Write("PROXY : DNS impossible pour " + host + " : aucune adresse publique");
+                    return null;
+                }
+            }
             foreach (var ip in list)
             {
                 var c = new TcpClient(ip.AddressFamily);
