@@ -1,26 +1,26 @@
-using System;
+﻿using System;
 using System.IO;
 using System.IO.Compression;
 using System.Reflection;
 
 namespace FNHybrid
 {
-    // Le serveur privé (LawinServer adapté pour X.HYBRID) et le moteur Node.js sont
-    // embarqués dans l'exe (ressource "payload.zip", construite par tools/make-payload.ps1).
+    // Le serveur privÃ© (LawinServer adaptÃ© pour X.HYBRID) et le moteur Node.js sont
+    // embarquÃ©s dans l'exe (ressource "payload.zip", construite par tools/make-payload.ps1).
     //
-    // Au premier besoin, ils sont installés dans %APPDATA%\FNHybrid : l'utilisateur
-    // qui télécharge seulement l'exe n'a donc rien d'autre à installer, ni dossier
-    // LawinServer, ni Node.js déjà présent sur la machine.
+    // Au premier besoin, ils sont installÃ©s dans %APPDATA%\FNHybrid : l'utilisateur
+    // qui tÃ©lÃ©charge seulement l'exe n'a donc rien d'autre Ã  installer, ni dossier
+    // LawinServer, ni Node.js dÃ©jÃ  prÃ©sent sur la machine.
     public static class ServerPayload
     {
-        // À incrémenter chaque fois que le contenu embarqué change : les
-        // installations existantes récupèrent alors la nouvelle version, sans
-        // jamais toucher aux profils ni à la configuration du joueur.
-        public const string Version = "4";
+        // Ã€ incrÃ©menter chaque fois que le contenu embarquÃ© change : les
+        // installations existantes rÃ©cupÃ¨rent alors la nouvelle version, sans
+        // jamais toucher aux profils ni Ã  la configuration du joueur.
+        public const string Version = "5";
 
         public const string ResourceName = "payload.zip";
 
-        // dossiers contenant les données du joueur : jamais écrasés
+        // dossiers contenant les donnÃ©es du joueur : jamais Ã©crasÃ©s
         static readonly string[] PlayerData = new string[]
         {
             "server/profiles/", "server/Config/", "server/CloudStorage/"
@@ -63,7 +63,7 @@ namespace FNHybrid
         }
 
         // Vrai si le paquet embarque contient bien l'essentiel : le serveur, le
-        // moteur Node.js, le script de cosmétiques et le profil de départ.
+        // moteur Node.js, le script de cosmÃ©tiques et le profil de dÃ©part.
         public static bool Verify()
         {
             try
@@ -72,7 +72,7 @@ namespace FNHybrid
                 {
                     if (stream == null)
                     {
-                        FileLog.Write("payload : ressource absente de l'exécutable.");
+                        FileLog.Write("payload : ressource absente de l'exÃ©cutable.");
                         return false;
                     }
                     using (var zip = new ZipArchive(stream, ZipArchiveMode.Read))
@@ -101,15 +101,15 @@ namespace FNHybrid
             }
         }
 
-        // Installe (ou met à jour) le contenu embarqué dans %APPDATA%\FNHybrid.
-        // Retourne le dossier du serveur. progress reçoit un pourcentage.
+        // Installe (ou met Ã  jour) le contenu embarquÃ© dans %APPDATA%\FNHybrid.
+        // Retourne le dossier du serveur. progress reÃ§oit un pourcentage.
         public static string Install(Action<string> log, Action<int> progress)
         {
             var self = Assembly.GetExecutingAssembly();
             using (var stream = self.GetManifestResourceStream(ResourceName))
             {
                 if (stream == null)
-                    throw new Exception("Le serveur embarqué est absent de cet exécutable (payload.zip manquant).");
+                    throw new Exception("Le serveur embarquÃ© est absent de cet exÃ©cutable (payload.zip manquant).");
 
                 bool upgrade = ServerPresent || NodePresent;
                 Directory.CreateDirectory(Root);
@@ -119,12 +119,12 @@ namespace FNHybrid
                 {
                     int total = 0;
                     foreach (var e in zip.Entries) if (e.Name.Length > 0) total++;
-                    if (total <= 0) throw new Exception("Le paquet embarqué est vide.");
+                    if (total <= 0) throw new Exception("Le paquet embarquÃ© est vide.");
 
                     int done = 0, lastPct = -1;
                     foreach (var entry in zip.Entries)
                     {
-                        if (entry.Name.Length == 0) continue;   // entrée de dossier
+                        if (entry.Name.Length == 0) continue;   // entrÃ©e de dossier
 
                         var rel = Slash(entry.FullName).Replace('/', Path.DirectorySeparatorChar);
                         var dest = Path.Combine(Root, rel);
@@ -151,8 +151,8 @@ namespace FNHybrid
                         }
                         catch (IOException)
                         {
-                            // fichier utilisé par le serveur en cours d'exécution : on
-                            // le retentera au prochain lancement (marqueur non écrit)
+                            // fichier utilisÃ© par le serveur en cours d'exÃ©cution : on
+                            // le retentera au prochain lancement (marqueur non Ã©crit)
                             failed++;
                         }
                         catch (UnauthorizedAccessException)
@@ -169,13 +169,13 @@ namespace FNHybrid
                 }
 
                 if (log != null)
-                    log("Contenu embarqué : " + written + " fichier(s) installé(s)"
-                        + (kept > 0 ? ", " + kept + " donnée(s) du joueur conservée(s)" : "")
-                        + (failed > 0 ? ", " + failed + " fichier(s) verrouillé(s)" : "") + " dans " + Root);
+                    log("Contenu embarquÃ© : " + written + " fichier(s) installÃ©(s)"
+                        + (kept > 0 ? ", " + kept + " donnÃ©e(s) du joueur conservÃ©e(s)" : "")
+                        + (failed > 0 ? ", " + failed + " fichier(s) verrouillÃ©(s)" : "") + " dans " + Root);
 
-                // marqueur écrit dès que le serveur et le moteur sont en place. Un
-                // fichier verrouillé (serveur en cours d'exécution) est signalé mais
-                // ne relance pas une extraction de 150 Mo à chaque démarrage.
+                // marqueur Ã©crit dÃ¨s que le serveur et le moteur sont en place. Un
+                // fichier verrouillÃ© (serveur en cours d'exÃ©cution) est signalÃ© mais
+                // ne relance pas une extraction de 150 Mo Ã  chaque dÃ©marrage.
                 if (ServerPresent && NodePresent)
                     File.WriteAllText(Marker, Version);
 
@@ -184,7 +184,7 @@ namespace FNHybrid
             }
         }
 
-        // les entrées du zip peuvent utiliser '\' ou '/' : on normalise
+        // les entrÃ©es du zip peuvent utiliser '\' ou '/' : on normalise
         static string Slash(string name)
         {
             return (name ?? "").Replace('\\', '/');
