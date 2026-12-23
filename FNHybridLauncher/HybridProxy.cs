@@ -41,7 +41,7 @@ namespace FNHybrid
             new ConcurrentDictionary<string, X509Certificate2>(StringComparer.OrdinalIgnoreCase);
 
         static string CaPfxPath { get { return Path.Combine(AppConfig.GetDir(), "FNHybridCA.pfx"); } }
-        static string CaCerPath { get { return Path.Combine(AppConfig.GetDir(), "FNHybridCA.cer"); } }
+        internal static string CaCerPath { get { return Path.Combine(AppConfig.GetDir(), "FNHybridCA.cer"); } }
         const string CaPassword = "FNHybridCA2026";
 
         static AsymmetricKeyParameter _caPriv;
@@ -71,6 +71,10 @@ namespace FNHybrid
             _running = true;
             ClearInherit(listener.Server.Handle);
             Task.Run(AcceptLoop);
+
+            // passerelle pour l'application Android (telephone sur le meme Wi-Fi)
+            try { MobileGateway.Start(); }
+            catch (Exception e) { FileLog.Write("MOBILE : " + e.Message); }
         }
 
         // Le serveur privé (node) est lancé en processus enfant par le launcher.
@@ -95,6 +99,7 @@ namespace FNHybrid
         public static void Stop()
         {
             _running = false;
+            try { MobileGateway.Stop(); } catch (Exception) { }
             try { if (_listener != null) _listener.Stop(); } catch { }
             _listener = null;
             _certCache.Clear();
@@ -113,7 +118,7 @@ namespace FNHybrid
         }
 
         // les seuls domaines detournes vers le serveur prive
-        static bool IsGameHostException(string host)
+        internal static bool IsGameHostException(string host)
         {
             if (string.IsNullOrEmpty(host)) return false;
             var h = host.ToLowerInvariant();
@@ -135,7 +140,7 @@ namespace FNHybrid
                 || h.Contains("lawinserver");
         }
 
-        static int BackendPort(string host)
+        internal static int BackendPort(string host)
         {
             var h = (host ?? "").ToLowerInvariant();
             if (h.Contains("xmpp") || h.Contains("matchmaker")) return 8081;
@@ -341,7 +346,7 @@ namespace FNHybrid
 
         // connection backend fiable : essaie chaque IP renvoyee par le DNS (IPv4 en
         // priorite : une adresse IPv6 morte fait echouer TcpClient.ConnectAsync d'un coup)
-        static TcpClient ConnectSmart(string host, int port)
+        internal static TcpClient ConnectSmart(string host, int port)
         {
             var list = new List<IPAddress>();
             IPAddress literal;
@@ -425,7 +430,7 @@ namespace FNHybrid
             catch { }
         }
 
-        static async Task Pump2(Stream a, Stream b)
+        internal static async Task Pump2(Stream a, Stream b)
         {
             var t1 = Pip(a, b);
             var t2 = Pip(b, a);
@@ -448,7 +453,7 @@ namespace FNHybrid
 
         // ---------- Certificats ----------
 
-        static void EnsureCa()
+        internal static void EnsureCa()
         {
             if (_caCert != null) return;
             if (File.Exists(CaPfxPath))
@@ -523,7 +528,7 @@ namespace FNHybrid
             catch { }
         }
 
-        static X509Certificate2 CertFor(string host)
+        internal static X509Certificate2 CertFor(string host)
         {
             X509Certificate2 cached;
             if (_certCache.TryGetValue(host, out cached)) return cached;

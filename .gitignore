@@ -10,6 +10,12 @@ FNHybridLauncher/binVerify 2/
 .preview/shots/
 .preview/*.log
 
+# application Android (outils de compilation locaux + sorties)
+tools/android-build/
+XHybridMobile/bin/
+XHybridMobile/obj/
+XHybridMobile/*.apk
+
 # exe de release (joint aux releases GitHub)
 dist/
 

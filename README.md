@@ -3,12 +3,15 @@
 Launcher Fortnite pour serveur privé (LawinServer), interface noir / bleu électrique,
 session Epic persistante et **mises à jour automatiques** depuis les releases de ce dépôt.
 
+🌐 **Site d'installation (PC et Android) : <https://tiktokservat7-stack.github.io/X.HYBRID/>**
+
 ![Accueil X.HYBRID V1](docs/home.png)
 
 ## Télécharger
 
-[**Dernière release**](https://github.com/tiktokservat7-stack/X.HYBRID/releases/latest) →
-`X.HYBRID V1.exe`.
+- **Site d'installation** : <https://tiktokservat7-stack.github.io/X.HYBRID/>
+- [**Dernière release**](https://github.com/tiktokservat7-stack/X.HYBRID/releases/latest) :
+  `X.HYBRID.V1.exe` (PC) et `X.HYBRID-Mobile.apk` (Android, voir plus bas).
 
 - **Un seul fichier** : aucune DLL à côté, et **rien d'autre à installer** — le serveur
   privé et le moteur Node.js sont embarqués dans l'exe et s'installent tout seuls au
@@ -35,6 +38,50 @@ redémarre la nouvelle version et supprime l'ancienne. **La session Epic est con
 - Profil du serveur privé : V-Bucks, niveau, pseudo.
 - Console intégrée, notifications Windows.
 - Un seul exe, mises à jour GitHub.
+
+## Application Android (X.HYBRID Mobile)
+
+`X.HYBRID-Mobile.apk` (joint à la release, construit dans `dist/`) est l'application
+compagnon pour Android (sources dans `XHybridMobile/`). Elle ne contient pas Fortnite :
+le jeu doit être installé sur le téléphone. Avec le PC allumé et X.HYBRID lancé sur le même Wi-Fi :
+
+1. **Serveur privé** : dans l'app, indique l'IP du PC (affichée par le launcher) puis
+   « Tester ». L'app lit `http://<PC>:8082/xhybrid/status`.
+2. **Certificat** : « Télécharger le certificat » récupère `http://<PC>:8082/xhybrid/ca.cer`.
+   Le bouton normal l'ajoute au magasin utilisateur (pas assez pour Fortnite) ; le bouton
+   root l'installe dans le magasin système (obligatoire pour le mode privé).
+3. **Mode privé** : active le VPN local X.HYBRID. Seul le DNS de Fortnite passe dedans :
+   les domaines du jeu (`fngw`, `fortnitecontent`, `fortnite-public-service`,
+   `matchmaker`…) reçoivent l'IP du PC, le reste garde le vrai DNS. Aucun root n'est
+   nécessaire pour ce VPN.
+4. **Lancer Fortnite** ouvre le jeu. Le PC termine le TLS avec son certificat FNHybrid CA
+   et répond comme le proxy PC (mêmes règles : pages du salon, boutique, relais
+   matchmaking, lobby uniquement côté privé).
+
+Côté PC, quand le proxy X.HYBRID démarre, la passerelle mobile écoute sur les adresses
+IPv4 privées du PC : `https://<PC>:443` (TLS transparent, certificat choisi par SNI) et
+`http://<PC>:8082` (état + certificat CA). Elle ajoute une règle de pare-feu Windows
+« X.HYBRID Mobile » (profils privé, domaine et public). Si le port 443 est déjà pris, elle l'écrit
+dans le journal et le proxy PC continue de marcher.
+
+**Limite importante :** comme la plupart des apps Android récentes, Fortnite mobile
+refuse les certificats ajoutés par l'utilisateur. Le mode privé ne marche donc que sur
+un téléphone **rooté** (Magisk), avec le certificat dans le magasin système (bouton
+« Installer en certificat système (root) » de l'app). Sans root, le lobby avec tous les
+skins reste sur PC. L'APK est signé avec la clé de développement Android (pas de clé de
+publication). Aucun test sur un vrai téléphone n'a été fait ici.
+
+Compiler l'APK (outils Android hors dépôt, dans `tools/android-build/`) :
+
+```bat
+bash tools/android-build/setup.sh
+cd XHybridMobile
+set JAVA_HOME=%CD%\..\tools\android-build\jdk17
+set ANDROID_HOME=%CD%\..\tools\android-build\sdk
+set ANDROID_SDK_ROOT=%ANDROID_HOME%
+dotnet build XHybridMobile.csproj -c Release
+copy bin\Release\net9.0-android\com.xhybrid.mobile-Signed.apk ..\dist\X.HYBRID-Mobile.apk
+```
 
 ## Compiler
 

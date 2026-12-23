@@ -11,6 +11,16 @@ présent d'origine sur Windows 10 et 11.
 
 Téléchargement : https://github.com/tiktokservat7-stack/X.HYBRID/releases/latest
 
+L'APK Android compagnon (`dist/X.HYBRID-Mobile.apk`) est joint à la même release sous le
+nom `X.HYBRID-Mobile.apk` : voir la section « Application Android » du README (téléphone
+rooté nécessaire pour le mode privé).
+
+Le site d'installation est publié avec **GitHub Pages** depuis le dossier `docs/` de la
+branche `main` : <https://tiktokservat7-stack.github.io/X.HYBRID/>. Ses boutons pointent
+vers `releases/latest/download/X.HYBRID.V1.exe` et
+`releases/latest/download/X.HYBRID-Mobile.apk` (noms d'assets à conserver), et le script
+`docs/site.js` lit la dernière release pour afficher la version et les tailles.
+
 L'application demande l'élévation administrateur (fichier hosts + proxy SSL).
 Windows SmartScreen peut afficher un avertissement sur un exe non signé :
 « Informations complémentaires » → « Exécuter quand même ».
@@ -60,8 +70,11 @@ Sinon, modifier `DefaultRepo` dans
 
 4. Sur GitHub : **Releases → Draft a new release**
    - tag : `v1.3.0` (doit être **supérieur** au tag de la version installée) ;
-   - joindre **`X.HYBRID V1.exe`**. N'importe quel fichier `.exe` fonctionne ;
-     ceux contenant « x.hybrid » dans le nom sont préférés ;
+   - joindre l'exe sous le nom **`X.HYBRID.V1.exe`** (sans espace, pour que le lien
+     `releases/latest/download/X.HYBRID.V1.exe` du site reste valable). N'importe quel
+     fichier `.exe` fonctionne pour la mise à jour ; ceux contenant « x.hybrid » dans
+     le nom sont préférés ;
+   - joindre l'APK Android sous le nom **`X.HYBRID-Mobile.apk`** ;
    - joindre aussi **`dist/serveur-source.zip`** : l'exe distribue du code
      GPL-3.0 (LawinServer), la release doit donc proposer ses sources ;
    - publier la release (pas en brouillon).
@@ -112,5 +125,7 @@ est restaurée comme avant.
   `%APPDATA%\FNHybrid` (version du paquet, données du joueur préservées).
 - `tools/make-payload.ps1` — fabrique `payload.zip` (serveur + Node) et
   `dist/serveur-source.zip`.
-- `dist/X.HYBRID V1.exe` — fichier produit en local, joint à la release GitHub.
+- `dist/X.HYBRID V1.exe` — fichier produit en local, joint à la release GitHub (`X.HYBRID.V1.exe`).
+- `dist/X.HYBRID-Mobile.apk` — application Android compagnon, jointe à la release (`X.HYBRID-Mobile.apk`).
 - `dist/serveur-source.zip` — sources du serveur embarqué (GPL-3.0), joint à la release.
+- `docs/` — site d'installation statique publié par GitHub Pages (`index.html`, `site.css`, `site.js`, `icon.png`, captures).
