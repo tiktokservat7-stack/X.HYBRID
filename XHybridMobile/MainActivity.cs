@@ -63,6 +63,28 @@ namespace XHybridMobile
 
         int Dp(float v) { return (int)(v * _density + 0.5f); }
 
+        // Android 15 (targetSdk 35) affiche l'appli bord a bord, sous la barre d'etat et
+        // la barre de navigation : on ajoute ces marges au ScrollView pour que le titre
+        // et le bas de page restent visibles.
+        sealed class SystemBarInsets : Java.Lang.Object, View.IOnApplyWindowInsetsListener
+        {
+            readonly ScrollView _view;
+            readonly int _l, _t, _r, _b;
+
+            public SystemBarInsets(ScrollView view)
+            {
+                _view = view;
+                _l = view.PaddingLeft; _t = view.PaddingTop; _r = view.PaddingRight; _b = view.PaddingBottom;
+            }
+
+            public WindowInsets OnApplyWindowInsets(View v, WindowInsets insets)
+            {
+                var bars = insets.GetInsets(WindowInsets.Type.SystemBars() | WindowInsets.Type.Ime());
+                _view.SetPadding(_l + bars.Left, _t + bars.Top, _r + bars.Right, _b + bars.Bottom);
+                return insets;
+            }
+        }
+
         // ================= cycle de vie =================
 
         protected override void OnCreate(Bundle savedInstanceState)
@@ -93,6 +115,10 @@ namespace XHybridMobile
             scroll.SetBackgroundColor(Bg);
             scroll.FillViewport = true;
             scroll.AddView(root);
+            if ((int)Build.VERSION.SdkInt >= 35)
+            {
+                scroll.SetOnApplyWindowInsetsListener(new SystemBarInsets(scroll));
+            }
             SetContentView(scroll);
 
             // pas de clavier ouvert au lancement : il masquerait les boutons
