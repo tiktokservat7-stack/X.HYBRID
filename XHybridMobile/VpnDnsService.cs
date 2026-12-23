@@ -63,7 +63,14 @@ namespace XHybridMobile
                 // arguments marche sur toutes les versions (Android 14+ lit le manifeste).
                 StartForeground(NotificationId, BuildNotification());
             }
-            catch (Exception) { }
+            catch (Exception e)
+            {
+                // sans service au premier plan, Android tue le processus au bout de
+                // quelques secondes : on arrete proprement et on affiche la raison.
+                LastError = "Notification du mode privé refusée : " + e.Message;
+                StopSelf();
+                return StartCommandResult.NotSticky;
+            }
 
             if (_thread != null && changed) StopTunnel();
             if (_thread == null) StartTunnel();
