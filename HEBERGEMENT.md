@@ -3,7 +3,7 @@
 ## Ce qu'il faut héberger
 
 Le fichier **`X.HYBRID V1.exe`** (asset de la release) suffit : c'est **un seul exe**
-(~54 Mo). Il contient BouncyCastle, **le serveur privé LawinServer et le moteur
+(~66 Mo). Il contient BouncyCastle, **le serveur privé LawinServer et le moteur
 Node.js** : au premier lancement, l'app les installe elle-même dans
 `%APPDATA%\FNHybrid\server` et `%APPDATA%\FNHybrid\node`. L'utilisateur n'a ni
 Node.js ni dossier serveur à préparer. Il nécessite **.NET Framework 4.8**,
@@ -11,9 +11,9 @@ présent d'origine sur Windows 10 et 11.
 
 Téléchargement : https://github.com/tiktokservat7-stack/X.HYBRID/releases/latest
 
-L'APK Android compagnon (`dist/X.HYBRID-Mobile.apk`) est joint à la même release sous le
-nom `X.HYBRID-Mobile.apk` : voir la section « Application Android » du README (téléphone
-rooté nécessaire pour le mode privé).
+L'APK Android compagnon (`dist/X.HYBRID-Mobile.apk`, ~56 Mo, Android 7.0+, ARM 32/64 bits
+et x86_64) est joint à la même release sous le nom `X.HYBRID-Mobile.apk` : voir la section
+« Application Android » du README (téléphone rooté nécessaire pour le mode privé).
 
 Le site d'installation est publié avec **GitHub Pages** depuis le dossier `docs/` de la
 branche `main` : <https://tiktokservat7-stack.github.io/X.HYBRID/>. Ses boutons pointent

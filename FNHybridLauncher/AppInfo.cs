@@ -7,8 +7,8 @@
     {
         public const string Name = "X.HYBRID V1";
         public const string ExeName = "X.HYBRID V1.exe";
-        public const string Version = "2.3";
-        public const string VersionTag = "v2.3.0";
+        public const string Version = "2.4";
+        public const string VersionTag = "v2.4.0";
 
         public static string Badge { get { return "V" + Version; } }
     }

@@ -43,7 +43,9 @@ redémarre la nouvelle version et supprime l'ancienne. **La session Epic est con
 
 `X.HYBRID-Mobile.apk` (joint à la release, construit dans `dist/`) est l'application
 compagnon pour Android (sources dans `XHybridMobile/`). Elle ne contient pas Fortnite :
-le jeu doit être installé sur le téléphone. Avec le PC allumé et X.HYBRID lancé sur le même Wi-Fi :
+le jeu doit être installé sur le téléphone. Un seul APK pour tous les téléphones :
+Android 7.0 et plus, processeurs ARM 64 bits (`arm64-v8a`), ARM 32 bits (`armeabi-v7a`)
+et x86_64 (émulateurs). Avec le PC allumé et X.HYBRID lancé sur le même Wi-Fi :
 
 1. **Serveur privé** : dans l'app, indique l'IP du PC (affichée par le launcher) puis
    « Tester ». L'app lit `http://<PC>:8082/xhybrid/status`.
@@ -83,6 +85,10 @@ dotnet build XHybridMobile.csproj -c Release
 copy bin\Release\net9.0-android\com.xhybrid.mobile-Signed.apk ..\dist\X.HYBRID-Mobile.apk
 ```
 
+L'APK produit (~56 Mo) contient les trois architectures (`arm64-v8a`, `armeabi-v7a`,
+`x86_64`) : ne pas remettre `RuntimeIdentifiers` sur `android-arm64` seul, sinon les
+téléphones 32 bits refusent l'installation (« application non compatible »).
+
 ## Compiler
 
 Le contenu embarqué (serveur + moteur Node.js) se fabrique d'abord :
@@ -95,7 +101,7 @@ dotnet build FNHybridLauncher.csproj -c Release -o bin/staging
 
 `make-payload.ps1` produit `FNHybridLauncher/payload.zip` (embarqué dans l'exe) et
 `dist/serveur-source.zip` (sources du serveur, à joindre aux releases). Le fichier
-produit est `X.HYBRID V1.exe` (~54 Mo). Contrôles rapides :
+produit est `X.HYBRID V1.exe` (~66 Mo). Contrôles rapides :
 
 ```bat
 "X.HYBRID V1.exe" --self-test          :: chiffrement + contenu embarqué (0 = OK)

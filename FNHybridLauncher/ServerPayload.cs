@@ -16,7 +16,7 @@ namespace FNHybrid
         // Ã€ incrÃ©menter chaque fois que le contenu embarquÃ© change : les
         // installations existantes rÃ©cupÃ¨rent alors la nouvelle version, sans
         // jamais toucher aux profils ni Ã  la configuration du joueur.
-        public const string Version = "5";
+        public const string Version = "6";
 
         public const string ResourceName = "payload.zip";
 

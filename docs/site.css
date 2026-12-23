@@ -22,7 +22,7 @@
 
 * { box-sizing: border-box; }
 
-html { scroll-behavior: smooth; }
+html { scroll-behavior: smooth; scroll-padding-top: 76px; }
 
 body {
   margin: 0;
@@ -205,7 +205,7 @@ code {
 
 .btn-txt { display: flex; flex-direction: column; line-height: 1.25; }
 .btn-txt strong { font-size: 1.04rem; font-weight: 700; letter-spacing: .01em; }
-.btn-txt small { font-size: .78rem; opacity: .82; margin-top: 3px; }
+.btn-txt small { font-size: .78rem; color: rgba(238, 244, 255, .94); margin-top: 3px; }
 
 .btn.primary {
   background: linear-gradient(180deg, #4a90ff, #1f5ee8);
