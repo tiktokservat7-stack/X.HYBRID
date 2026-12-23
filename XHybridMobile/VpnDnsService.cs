@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Net;
+using System.Runtime.InteropServices;
 using System.Threading;
 using Android.App;
 using Android.Content;
@@ -32,9 +33,14 @@ namespace XHybridMobile
         const string ChannelId = "xhybrid_vpn";
         const int NotificationId = 4201;
 
-        Thread _thread;
-        ParcelFileDescriptor _tun;
-        volatile bool _stop;
+        sealed class TunnelState
+        {
+            public ParcelFileDescriptor Tun;
+            public int Fd;
+            public volatile bool Stop;
+        }
+
+        TunnelState _tunnel;
         string _pcIp = MobileConfig.DefaultPcIp;
 
         public override StartCommandResult OnStartCommand(Intent intent, StartCommandFlags flags, int startId)
@@ -43,6 +49,7 @@ namespace XHybridMobile
             if (action == ActionStop)
             {
                 StopTunnel();
+                try { StopForeground(true); } catch (Exception) { }
                 StopSelf();
                 return StartCommandResult.NotSticky;
             }
@@ -72,8 +79,13 @@ namespace XHybridMobile
                 return StartCommandResult.NotSticky;
             }
 
-            if (_thread != null && changed) StopTunnel();
-            if (_thread == null) StartTunnel();
+            // un seul tunnel suffit : l'adresse du PC est relue a chaque requete DNS.
+            // si elle a change, on met juste la notification a jour.
+            if (_tunnel == null) StartTunnel();
+            else if (changed)
+            {
+                try { StartForeground(NotificationId, BuildNotification()); } catch (Exception) { }
+            }
             return StartCommandResult.NotSticky;
         }
 
@@ -86,6 +98,7 @@ namespace XHybridMobile
         void StartTunnel()
         {
             LastError = null;
+            ParcelFileDescriptor tun = null;
             try
             {
                 if (!IsFortniteInstalled())
@@ -109,35 +122,39 @@ namespace XHybridMobile
                 builder.AddAllowedApplication(MobileConfig.FortnitePackage);
                 builder.SetBlocking(true);
 
-                _tun = builder.Establish();
-                if (_tun == null)
+                tun = builder.Establish();
+                if (tun == null)
                 {
                     LastError = "Android a refusé de créer le VPN (autorisation refusée ?).";
                     StopSelf();
                     return;
                 }
-                _stop = false;
+                var state = new TunnelState { Tun = tun, Fd = tun.Fd };
+                _tunnel = state;
                 Running = true;
-                _thread = new Thread(RunTunnel) { IsBackground = true, Name = "xhybrid-dns" };
-                _thread.Start();
+                new Thread(() => RunTunnel(state)) { IsBackground = true, Name = "xhybrid-dns" }.Start();
+                tun = null; // le descripteur appartient maintenant au thread du tunnel
             }
             catch (Exception e)
             {
+                if (tun != null) { try { tun.Close(); } catch (Exception) { } }
                 LastError = "VPN : " + e.Message;
                 StopTunnel();
                 StopSelf();
             }
         }
 
-        void RunTunnel()
+        void RunTunnel(TunnelState state)
         {
-            var me = Thread.CurrentThread;
             try
             {
-                var input = new Java.IO.FileInputStream(_tun.FileDescriptor);
-                var output = new Java.IO.FileOutputStream(_tun.FileDescriptor);
+                var input = new Java.IO.FileInputStream(state.Tun.FileDescriptor);
+                var output = new Java.IO.FileOutputStream(state.Tun.FileDescriptor);
                 var buf = new byte[32768];
-                while (!_stop)
+                // Attend des donnees avec poll() et un delai court : un Read() bloque
+                // ne se reveille pas quand on ferme le descripteur depuis un autre thread,
+                // le thread resterait bloque et garderait l'interface VPN ouverte.
+                while (!state.Stop && WaitReadable(state))
                 {
                     int n;
                     try { n = input.Read(buf); }
@@ -154,13 +171,48 @@ namespace XHybridMobile
             catch (Exception) { }
             finally
             {
-                // si un nouveau tunnel a remplace celui-ci, on ne touche pas a son etat
-                if (ReferenceEquals(_thread, me))
+                // Ferme le descripteur depuis ce thread une fois la lecture terminee :
+                // Android detruit alors l'interface VPN (tun) et libere le service.
+                try { state.Tun.Close(); } catch (Exception) { }
+                if (ReferenceEquals(_tunnel, state))
                 {
                     Running = false;
-                    _thread = null;
+                    _tunnel = null;
                 }
             }
+        }
+
+        const short PollIn = 0x0001;
+        const short PollErr = 0x0008;
+        const short PollHup = 0x0010;
+        const short PollNval = 0x0020;
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct PollFd
+        {
+            public int Fd;
+            public short Events;
+            public short Revents;
+        }
+
+        [DllImport("libc", EntryPoint = "poll", SetLastError = true)]
+        static extern int Poll(ref PollFd fds, nuint nfds, int timeoutMs);
+
+        static bool WaitReadable(TunnelState state)
+        {
+            var p = new PollFd { Fd = state.Fd, Events = PollIn };
+            while (!state.Stop)
+            {
+                p.Revents = 0;
+                int r = Poll(ref p, 1, 400);
+                if (r > 0)
+                {
+                    if ((p.Revents & PollIn) != 0) return true;
+                    // erreur ou descripteur invalide : Read() va echouer et le thread sortira
+                    if ((p.Revents & (PollErr | PollHup | PollNval)) != 0) return true;
+                }
+            }
+            return false;
         }
 
         byte[] HandlePacket(byte[] pkt, int len)
@@ -217,10 +269,14 @@ namespace XHybridMobile
                         var recv = new Java.Net.DatagramPacket(buf, buf.Length);
                         sock.Receive(recv);
                         int n = recv.Length;
-                        if (n >= 12 && buf[0] == query[0] && buf[1] == query[1])
+                        // La reponse est ecrite dans le tableau Java du DatagramPacket :
+                        // le tableau "buf" manage reste vide. Il faut lire recv.Data.
+                        var data = recv.GetData();
+                        if (data != null && n >= 12 && n <= data.Length
+                            && data[0] == query[0] && data[1] == query[1])
                         {
                             var res = new byte[n];
-                            Array.Copy(buf, 0, res, 0, n);
+                            Array.Copy(data, 0, res, 0, n);
                             return res;
                         }
                     }
@@ -266,11 +322,12 @@ namespace XHybridMobile
 
         void StopTunnel()
         {
-            _stop = true;
             Running = false;
-            try { if (_tun != null) _tun.Close(); } catch (Exception) { }
-            _tun = null;
-            _thread = null;
+            var state = _tunnel;
+            _tunnel = null;
+            // le thread du tunnel voit le drapeau au prochain poll (400 ms au plus),
+            // sort de la boucle et ferme lui-meme le descripteur tun.
+            if (state != null) state.Stop = true;
         }
 
         public override void OnRevoke()

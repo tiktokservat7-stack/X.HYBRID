@@ -29,7 +29,7 @@ namespace XHybridMobile
               MainLauncher = true,
               Exported = true,
               Theme = "@style/AppTheme",
-              WindowSoftInputMode = SoftInput.AdjustResize,
+              WindowSoftInputMode = SoftInput.AdjustResize | SoftInput.StateAlwaysHidden,
               ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize | ConfigChanges.UiMode)]
     public class MainActivity : Activity
     {
@@ -94,6 +94,9 @@ namespace XHybridMobile
             scroll.FillViewport = true;
             scroll.AddView(root);
             SetContentView(scroll);
+
+            // pas de clavier ouvert au lancement : il masquerait les boutons
+            _ipEdit.ClearFocus();
 
             UpdateVpnUi();
             UpdateCertUi();
@@ -378,10 +381,17 @@ namespace XHybridMobile
         {
             try
             {
-                var marker = "\"" + key + "\":\"";
+                // tolere les espaces autour de ':' ("version": "2.4" ou "version":"2.4")
+                var marker = "\"" + key + "\"";
                 int i = json.IndexOf(marker, StringComparison.Ordinal);
                 if (i < 0) return "";
                 i += marker.Length;
+                while (i < json.Length && char.IsWhiteSpace(json[i])) i++;
+                if (i >= json.Length || json[i] != ':') return "";
+                i++;
+                while (i < json.Length && char.IsWhiteSpace(json[i])) i++;
+                if (i >= json.Length || json[i] != '"') return "";
+                i++;
                 int j = json.IndexOf('"', i);
                 return j > i ? json.Substring(i, j - i) : "";
             }
@@ -434,8 +444,13 @@ namespace XHybridMobile
             {
                 var stop = new Intent(this, typeof(VpnDnsService));
                 stop.SetAction(VpnDnsService.ActionStop);
-                StartService(stop);
-                UpdateVpnUi();
+                try { StartService(stop); }
+                catch (Exception e) { Toast.MakeText(this, "VPN : " + e.Message, ToastLength.Long).Show(); }
+                // retour visuel immediat : un 2e appui pendant l'arret ne doit pas relancer le VPN
+                ApplyVpnUi(false);
+                var h = new Handler(Looper.MainLooper);
+                h.PostDelayed(delegate { UpdateVpnUi(); }, 500);
+                h.PostDelayed(delegate { UpdateVpnUi(); }, 1500);
                 return;
             }
 
@@ -480,6 +495,22 @@ namespace XHybridMobile
         void UpdateVpnUi()
         {
             bool run = VpnDnsService.Running;
+            ApplyVpnUi(run);
+            if (!run && !string.IsNullOrEmpty(VpnDnsService.LastError))
+            {
+                var err = VpnDnsService.LastError;
+                VpnDnsService.LastError = null;
+                if (_vpnState != null)
+                {
+                    _vpnState.Text = err;
+                    _vpnState.SetTextColor(Red);
+                }
+                Toast.MakeText(this, err, ToastLength.Long).Show();
+            }
+        }
+
+        void ApplyVpnUi(bool run)
+        {
             if (_vpnState != null)
             {
                 _vpnState.Text = run ? "Actif — Fortnite passe par le PC" : "Inactif";
@@ -491,17 +522,6 @@ namespace XHybridMobile
                 _vpnButton.Background = run
                     ? Box(Color.ParseColor("#3A1418"), Red, 1.2f, Dp(10))
                     : Box(BtnBg, Accent, 1.2f, Dp(10));
-            }
-            if (!run && !string.IsNullOrEmpty(VpnDnsService.LastError))
-            {
-                var err = VpnDnsService.LastError;
-                VpnDnsService.LastError = null;
-                if (_vpnState != null)
-                {
-                    _vpnState.Text = err;
-                    _vpnState.SetTextColor(Red);
-                }
-                Toast.MakeText(this, err, ToastLength.Long).Show();
             }
         }
 

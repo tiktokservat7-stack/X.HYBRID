@@ -7,8 +7,8 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
     <ApplicationId>com.xhybrid.mobile</ApplicationId>
-    <ApplicationVersion>2</ApplicationVersion>
-    <ApplicationDisplayVersion>1.1</ApplicationDisplayVersion>
+    <ApplicationVersion>3</ApplicationVersion>
+    <ApplicationDisplayVersion>1.2</ApplicationDisplayVersion>
     <RootNamespace>XHybridMobile</RootNamespace>
     <AssemblyName>XHybridMobile</AssemblyName>
     <AndroidPackageFormat>apk</AndroidPackageFormat>
